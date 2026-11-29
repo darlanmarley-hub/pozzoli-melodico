@@ -32,7 +32,15 @@ export default function App() {
   const [authUser, setAuthUser] = useState(() => getAuthUser());
   const [isCreatePasswordUrl, setIsCreatePasswordUrl] = useState(() => {
     try {
-      return window.location.pathname.toLowerCase().includes('/criar-senha');
+      const path = window.location.pathname.toLowerCase();
+      const search = window.location.search.toLowerCase();
+      const hash = (window.location.hash || '').toLowerCase();
+      return (
+        path.includes('/criar-senha') ||
+        search.includes('token=') ||
+        search.includes('mode=reset') ||
+        hash.includes('type=recovery')
+      );
     } catch {
       return false;
     }

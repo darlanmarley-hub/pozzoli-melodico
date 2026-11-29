@@ -51,7 +51,8 @@ async function sendBrevoEmail(
   email: string,
   name: string,
   userId: string | null,
-  mode: 'welcome' | 'recovery' | 'refund' = 'welcome'
+  mode: 'welcome' | 'recovery' | 'refund' = 'welcome',
+  customToken?: string
 ) {
   try {
     const brevoApiKey = Deno.env.get('BREVO_API_KEY') || '';
@@ -105,7 +106,7 @@ async function sendBrevoEmail(
       return { ok: false, error: 'Missing userId for tokenized password link' };
     }
 
-    const token = await issuePasswordToken(supabase, userId, email, mode);
+    const token = customToken || (await issuePasswordToken(supabase, userId, email, mode));
     const isRecovery = mode === 'recovery';
     const createPasswordUrl = `${APP_BASE_URL}/criar-senha?email=${encodeURIComponent(
       email
@@ -297,7 +298,7 @@ Deno.serve(async (req: Request) => {
 
     // ========================================================================
     // AÇÃO 2: VALIDAR ACESSO DE COMPRA ("VALIDE SEU ACESSO AQUI")
-    // Envia link seguro com token único por e-mail no primeiro acesso
+    // Emite token seguro para cadastro de senha na tela do app e envia e-mail
     // ========================================================================
     if (payload?.action === 'validate_purchase_access') {
       const targetEmail = String(payload?.email || '').trim().toLowerCase();
@@ -332,30 +333,94 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      if (userPlano?.status === 'ativo') {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            alreadyActive: true,
-            message: 'Sua conta já está ativa! Faça login com sua senha na aba "Entrar" ou clique em "Esqueceu a senha?".',
-          }),
-          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
+      // Emite token único para criação/definição de senha na tela do app
+      const token = await issuePasswordToken(supabase, userId, targetEmail, 'welcome');
 
-      const emailResult = await sendBrevoEmail(supabase, targetEmail, userName, userId, 'welcome');
-      if (!emailResult.ok) {
-        return new Response(
-          JSON.stringify({ error: 'Compra encontrada, mas houve erro ao enviar o link por e-mail.', brevo: emailResult }),
-          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
+      // Dispara o e-mail pelo Brevo em segundo plano (como backup)
+      sendBrevoEmail(supabase, targetEmail, userName, userId, 'welcome', token).catch((e) =>
+        console.warn('Brevo background warning:', e)
+      );
 
       return new Response(
         JSON.stringify({
           success: true,
           needsPasswordSetup: true,
-          message: 'Compra confirmada! Enviamos para o seu e-mail o link seguro para você cadastrar sua senha e entrar.',
+          token,
+          email: targetEmail,
+          message: 'Compra confirmada! Cadastre sua senha abaixo para acessar o aplicativo.',
+        }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // ========================================================================
+    // AÇÃO 2.5: PRIMEIRO ACESSO / CADASTRAR SENHA DIRETO NA TELA DO APP (SEM LINK DE E-MAIL)
+    // ========================================================================
+    if (payload?.action === 'first_access_set_password') {
+      const targetEmail = String(payload?.email || '').trim().toLowerCase();
+      const newPassword = String(payload?.password || '');
+
+      if (!targetEmail || !targetEmail.includes('@')) {
+        return new Response(
+          JSON.stringify({ error: 'Informe um e-mail válido de compra.' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (!newPassword || newPassword.length < 6) {
+        return new Response(
+          JSON.stringify({ error: 'A senha deve ter pelo menos 6 caracteres.' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const { userId, userName } = await findUserByEmail(supabase, targetEmail);
+      if (!userId) {
+        return new Response(
+          JSON.stringify({
+            error: 'E-mail de compra não encontrado. Verifique se digitou o mesmo e-mail usado na compra ou se o pagamento já foi aprovado.',
+          }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const { data: userPlano } = await supabase
+        .from('users_plano')
+        .select('status, data_final')
+        .eq('id', userId)
+        .maybeSingle();
+
+      const blockedReason = isPlanBlocked(userPlano);
+      if (blockedReason) {
+        return new Response(
+          JSON.stringify({ error: blockedReason }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const { error: updateErr } = await supabase.auth.admin.updateUserById(userId, {
+        password: newPassword,
+        email_confirm: true,
+      });
+
+      if (updateErr) {
+        return new Response(
+          JSON.stringify({ error: 'Erro ao cadastrar a senha: ' + updateErr.message }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      await supabase
+        .from('users_plano')
+        .update({ status: 'ativo', updated_at: nowIso })
+        .eq('id', userId);
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: 'Senha cadastrada com sucesso!',
+          user_id: userId,
+          email: targetEmail,
         }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
