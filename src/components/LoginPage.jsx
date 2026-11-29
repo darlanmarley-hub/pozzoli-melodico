@@ -120,7 +120,7 @@ export default function LoginPage({ onLoginSuccess }) {
 
         if (createPwdToken) {
           // 1. Valida o token único no servidor e atualiza a senha
-          const edgeRes = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/super-worker', {
+          let edgeRes = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/super-worker', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -130,7 +130,30 @@ export default function LoginPage({ onLoginSuccess }) {
               token: createPwdToken
             })
           });
-          const edgeData = await edgeRes.json().catch(() => ({}));
+          let edgeData = await edgeRes.json().catch(() => ({}));
+
+          // Se der 404 no super-worker, tenta no clever-action (webhook-anual)
+          if (!edgeRes.ok && edgeRes.status === 404) {
+            try {
+              const resAnual = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/clever-action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'set_password',
+                  email: targetEmail,
+                  password: newPassword,
+                  token: createPwdToken
+                })
+              });
+              if (resAnual.ok) {
+                edgeRes = resAnual;
+                edgeData = await resAnual.json().catch(() => ({}));
+              }
+            } catch {
+              // segue com o resultado original
+            }
+          }
+
           if (!edgeRes.ok) {
             setCreatePwdLoading(false);
             setCreatePwdError(
@@ -295,11 +318,8 @@ export default function LoginPage({ onLoginSuccess }) {
     }
   };
 
-  // Validation / First access fields
+  // Validation fields
   const [validationEmail, setValidationEmail] = useState('');
-  const [validationPassword, setValidationPassword] = useState('');
-  const [validationConfirmPassword, setValidationConfirmPassword] = useState('');
-  const [showValidationPassword, setShowValidationPassword] = useState(false);
   const [validationLoading, setValidationLoading] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [validationSuccess, setValidationSuccess] = useState(false);
@@ -405,7 +425,7 @@ export default function LoginPage({ onLoginSuccess }) {
     setErrorMessage('Servidor de autenticação não configurado.');
   };
 
-  // Handle First Access / Purchase Validation & Direct Password Setup
+  // Handle Purchase Access Validation ("VALIDAR E-MAIL DE COMPRA")
   const handleValidateAccess = async (e) => {
     if (e) e.preventDefault();
     setValidationError('');
@@ -418,55 +438,43 @@ export default function LoginPage({ onLoginSuccess }) {
       return;
     }
 
-    if (!validationPassword || validationPassword.length < 6) {
-      setValidationError('Por favor, crie uma senha de no mínimo 6 caracteres.');
-      return;
-    }
-
-    if (validationPassword !== validationConfirmPassword) {
-      setValidationError('As senhas digitadas não conferem.');
-      return;
-    }
-
     setValidationLoading(true);
 
     try {
-      // 1. Tenta cadastrar a senha no clever-action (anual) ou super-worker (vitalício)
-      let res = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/clever-action', {
+      let res = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/super-worker', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'first_access_set_password',
-          email: cleanEmail,
-          password: validationPassword
+          action: 'validate_purchase_access',
+          email: cleanEmail
         })
       });
 
       let data = await res.json().catch(() => ({}));
 
-      // Se não encontrou no clever-action (404), tenta no super-worker (vitalício)
+      // Se não encontrou no super-worker (404), tenta validar no clever-action (webhook-anual)
       if (!res.ok && res.status === 404) {
         try {
-          const resVit = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/super-worker', {
+          const resAnual = await fetch('https://ejjemzuvyzmxyjteeonz.supabase.co/functions/v1/clever-action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              action: 'first_access_set_password',
-              email: cleanEmail,
-              password: validationPassword
+              action: 'validate_purchase_access',
+              email: cleanEmail
             })
           });
-          if (resVit.ok || resVit.status !== 404) {
-            res = resVit;
-            data = await resVit.json().catch(() => ({}));
+          if (resAnual.ok) {
+            res = resAnual;
+            data = await resAnual.json().catch(() => ({}));
           }
         } catch {
-          // segue com res
+          // segue com a resposta original
         }
       }
 
+      setValidationLoading(false);
+
       if (!res.ok) {
-        setValidationLoading(false);
         setValidationError(
           data?.error ||
             'E-mail de compra não encontrado. Verifique se digitou o mesmo e-mail usado na compra ou se o pagamento já foi aprovado.'
@@ -474,56 +482,14 @@ export default function LoginPage({ onLoginSuccess }) {
         return;
       }
 
-      // 2. Faz o login automático com a senha recém-cadastrada
-      if (isSupabaseConfigured && supabase) {
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password: validationPassword
-        });
-
-        if (authError || !authData?.user) {
-          setValidationLoading(false);
-          setValidationSuccess(true);
-          setValidationSuccessMsg('Senha cadastrada com sucesso! Faça login abaixo para entrar.');
-          setEmail(cleanEmail);
-          setPassword(validationPassword);
-          setIsValidationMode(false);
-          return;
-        }
-
-        const sbUser = authData.user;
-        const nowIso = new Date().toISOString();
-        const user = {
-          id: sbUser.id,
-          email: sbUser.email || cleanEmail,
-          name: sbUser.user_metadata?.full_name || sbUser.user_metadata?.name || cleanEmail.split('@')[0],
-          provider: 'supabase',
-          avatar: '🎵',
-          loginTime: nowIso
-        };
-
-        await loadUserDataFromSupabase(sbUser.id);
-        await registerActiveDeviceSession(sbUser.id);
-        saveAuthUser(user);
-
-        setValidationLoading(false);
-        setValidationSuccess(true);
-        setValidationSuccessMsg('Acesso liberado com sucesso! Entrando no aplicativo...');
-
-        if (onLoginSuccess) {
-          setTimeout(() => onLoginSuccess(user), 350);
-        }
-        return;
-      }
-
-      setValidationLoading(false);
       setValidationSuccess(true);
-      setValidationSuccessMsg('Senha cadastrada com sucesso! Faça login abaixo para entrar.');
-      setEmail(cleanEmail);
-      setIsValidationMode(false);
+      setValidationSuccessMsg(
+        data?.message ||
+          'Compra confirmada! Enviamos para o seu e-mail o link seguro para você cadastrar sua senha e entrar.'
+      );
     } catch {
       setValidationLoading(false);
-      setValidationError('Não foi possível validar o acesso no servidor. Tente novamente.');
+      setValidationError('Não foi possível validar o acesso no servidor.');
     }
   };
 
@@ -816,7 +782,7 @@ export default function LoginPage({ onLoginSuccess }) {
               <span className="validation-btn-text">FAÇA LOGIN</span>
             ) : (
               <span className="validation-btn-text">
-                CRIE SUA<br />SENHA AQUI
+                VALIDE SEU<br />ACESSO AQUI
               </span>
             )}
           </button>
@@ -928,9 +894,9 @@ export default function LoginPage({ onLoginSuccess }) {
           ) : isValidationMode ? (
             <>
               <div className="login-card-header validation-card-header">
-                <h3 className="login-card-title">CRIE SUA SENHA</h3>
+                <h3 className="login-card-title">VALIDE SEU ACESSO</h3>
                 <p className="login-card-subtitle validation-card-subtitle">
-                  Informe o e-mail da compra e cadastre sua senha para acessar o aplicativo
+                  Informe o e-mail usado na compra para validar o seu<br />acesso
                 </p>
               </div>
 
@@ -946,7 +912,7 @@ export default function LoginPage({ onLoginSuccess }) {
                   <CheckCircle2 size={18} />
                   <span>
                     {validationSuccessMsg ||
-                      'Senha cadastrada com sucesso! Entrando no aplicativo...'}
+                      'Compra confirmada! Enviamos para o seu e-mail o link seguro para você cadastrar sua senha e entrar.'}
                   </span>
                 </div>
               )}
@@ -965,40 +931,6 @@ export default function LoginPage({ onLoginSuccess }) {
                   />
                 </div>
 
-                <div className="login-input-group login-password-group">
-                  <input
-                    id="validation-password-input"
-                    type={showValidationPassword ? 'text' : 'password'}
-                    className="login-input login-password-input"
-                    placeholder="Digite sua nova senha (mín. 6 dígitos)"
-                    value={validationPassword}
-                    onChange={(e) => setValidationPassword(e.target.value)}
-                    autoComplete="new-password"
-                    required
-                  />
-                  <button
-                    type="button"
-                    className="password-toggle-btn"
-                    onClick={() => setShowValidationPassword(!showValidationPassword)}
-                    tabIndex={-1}
-                  >
-                    {showValidationPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                  </button>
-                </div>
-
-                <div className="login-input-group">
-                  <input
-                    id="validation-confirm-password-input"
-                    type={showValidationPassword ? 'text' : 'password'}
-                    className="login-input"
-                    placeholder="Confirme sua nova senha"
-                    value={validationConfirmPassword}
-                    onChange={(e) => setValidationConfirmPassword(e.target.value)}
-                    autoComplete="new-password"
-                    required
-                  />
-                </div>
-
                 <button
                   id="validation-submit-btn"
                   type="submit"
@@ -1010,24 +942,10 @@ export default function LoginPage({ onLoginSuccess }) {
                   ) : (
                     <>
                       <ShieldCheck size={20} className="shield-icon" />
-                      <span>CADASTRAR SENHA E ENTRAR</span>
+                      <span>VALIDAR E-MAIL DE COMPRA</span>
                     </>
                   )}
                 </button>
-
-                <div className="login-forgot-wrapper" style={{ marginTop: '14px' }}>
-                  <button
-                    type="button"
-                    className="login-forgot-link"
-                    onClick={() => {
-                      setEmail(validationEmail || email);
-                      setIsValidationMode(false);
-                      setValidationError('');
-                    }}
-                  >
-                    Já cadastrou sua senha? Faça login aqui
-                  </button>
-                </div>
               </form>
             </>
           ) : (
