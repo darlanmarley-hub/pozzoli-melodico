@@ -180,6 +180,53 @@ async function sendBrevoEmail(
   }
 }
 
+function findEmailRecursively(obj: any): string {
+  if (!obj) return '';
+  if (typeof obj === 'string') {
+    const trimmed = obj.trim().toLowerCase();
+    if (trimmed.includes('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      return trimmed;
+    }
+    return '';
+  }
+  if (typeof obj === 'object') {
+    const priorityKeys = ['email', 'customer_email', 'client_email', 'buyer_email', 'payer_email', 'user_email'];
+    for (const key of priorityKeys) {
+      if (typeof obj[key] === 'string') {
+        const emailCandidate = obj[key].trim().toLowerCase();
+        if (emailCandidate.includes('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailCandidate)) {
+          return emailCandidate;
+        }
+      }
+    }
+    for (const key of Object.keys(obj)) {
+      const val = obj[key];
+      if (val && typeof val === 'object') {
+        const found = findEmailRecursively(val);
+        if (found) return found;
+      }
+    }
+  }
+  return '';
+}
+
+function findNameRecursively(obj: any): string {
+  if (!obj || typeof obj !== 'object') return '';
+  const priorityKeys = ['name', 'full_name', 'customer_name', 'client_name', 'buyer_name', 'payer_name'];
+  for (const key of priorityKeys) {
+    if (typeof obj[key] === 'string' && obj[key].trim()) {
+      return obj[key].trim();
+    }
+  }
+  for (const sub of ['customer', 'client', 'buyer', 'payer', 'subscriber', 'data', 'user']) {
+    if (obj[sub] && typeof obj[sub] === 'object') {
+      const found = findNameRecursively(obj[sub]);
+      if (found) return found;
+    }
+  }
+  return '';
+}
+
 async function findUserByEmail(supabase: any, email: string) {
   let userId: string | null = null;
   let userName = email.split('@')[0];
@@ -466,48 +513,54 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Identificar payloads de teste do SyncPay ou de ping
+    const payloadStr = JSON.stringify(payload).toLowerCase();
+    const isTestWebhook =
+      payloadStr.includes('test webhook') ||
+      payloadStr.includes('this is a test') ||
+      payload?.event === 'test' ||
+      payload?.type === 'test' ||
+      payload?.status === 'test' ||
+      String(payload?.message || '').toLowerCase().includes('test');
+
+    if (isTestWebhook) {
+      console.log('SyncPay test webhook recebido com sucesso.');
+      await supabase.from('webhook_raw_events').insert({
+        provider: `syncpay-${FIXED_PLAN}`,
+        event_type: 'test_ping',
+        transaction_id: `test_${Date.now()}`,
+        email: null,
+        status: 'test_ok',
+        payload,
+      });
+
+      return new Response(
+        JSON.stringify({
+          received: true,
+          success: true,
+          message: 'Webhook de teste validado com sucesso pelo Pozzoli Melódico!',
+        }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
 
-    const rawEmail =
-      data?.customer?.email ||
-      data?.client?.email ||
-      data?.buyer?.email ||
-      data?.payer?.email ||
-      data?.subscriber?.email ||
-      data?.user?.email ||
-      data?.email ||
-      payload?.customer?.email ||
-      payload?.client?.email ||
-      payload?.buyer?.email ||
-      payload?.payer?.email ||
-      payload?.subscriber?.email ||
-      payload?.user?.email ||
-      payload?.email ||
-      '';
+    const email = (
+      findEmailRecursively(data) ||
+      findEmailRecursively(payload)
+    ).trim().toLowerCase();
 
-    const email = String(rawEmail).trim().toLowerCase();
-
-    const name = String(
-      data?.customer?.name ||
-        data?.client?.name ||
-        data?.buyer?.name ||
-        data?.payer?.name ||
-        data?.subscriber?.name ||
-        data?.name ||
-        payload?.customer?.name ||
-        payload?.client?.name ||
-        payload?.buyer?.name ||
-        payload?.payer?.name ||
-        payload?.subscriber?.name ||
-        payload?.name ||
-        (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico')
-    ).trim();
+    const foundName = findNameRecursively(data) || findNameRecursively(payload);
+    const name = (foundName || (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico')).trim();
 
     const headerEvent = req.headers.get('x-subscription-event') || '';
     const rawStatus = String(
       payload?.action === 'refund'
         ? 'refunded'
         : headerEvent ||
+          data?.transaction?.status ||
+          payload?.transaction?.status ||
           data?.status ||
           data?.payment_status ||
           data?.transaction_status ||
@@ -522,7 +575,9 @@ Deno.serve(async (req: Request) => {
       .toLowerCase();
 
     const transactionId = String(
-      data?.identifier ||
+      data?.transaction?.id ||
+        payload?.transaction?.id ||
+        data?.identifier ||
         data?.idTransaction ||
         data?.reference_id ||
         data?.id ||
@@ -540,9 +595,13 @@ Deno.serve(async (req: Request) => {
     });
 
     if (!email || !email.includes('@')) {
+      console.warn('Webhook recebido sem e-mail identificável:', payload);
       return new Response(
-        JSON.stringify({ error: 'E-mail do comprador ausente ou inválido no payload' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({
+          received: true,
+          warning: 'Nenhum e-mail de comprador identificado no payload',
+        }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
