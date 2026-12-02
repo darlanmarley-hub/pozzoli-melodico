@@ -555,34 +555,42 @@ Deno.serve(async (req: Request) => {
     const name = (foundName || (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico')).trim();
 
     const headerEvent = req.headers.get('x-subscription-event') || '';
-    const rawStatus = String(
-      payload?.action === 'refund'
-        ? 'refunded'
-        : headerEvent ||
-          data?.transaction?.status ||
-          payload?.transaction?.status ||
-          data?.status ||
-          data?.payment_status ||
-          data?.transaction_status ||
-          data?.event ||
-          data?.type ||
-          payload?.status ||
-          payload?.event ||
-          payload?.type ||
-          ''
-    )
-      .trim()
-      .toLowerCase();
+    const statusCandidates = [
+      payload?.action === 'refund' ? 'refunded' : '',
+      data?.transaction?.status,
+      payload?.transaction?.status,
+      data?.charge?.status,
+      payload?.charge?.status,
+      data?.invoice?.status,
+      payload?.invoice?.status,
+      data?.payment?.status,
+      payload?.payment?.status,
+      data?.subscription?.status,
+      payload?.subscription?.status,
+      data?.status,
+      data?.payment_status,
+      data?.transaction_status,
+      payload?.status,
+      headerEvent,
+      data?.event,
+      data?.type,
+      payload?.event,
+      payload?.type,
+    ]
+      .filter((v) => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim().toLowerCase());
+
+    const rawStatus = statusCandidates[0] || '';
 
     const transactionId = String(
       data?.transaction?.id ||
-        payload?.transaction?.id ||
-        data?.identifier ||
-        data?.idTransaction ||
-        data?.reference_id ||
-        data?.id ||
-        payload?.identifier ||
-        `syncpay_anu_${Date.now()}`
+      payload?.transaction?.id ||
+      data?.identifier ||
+      data?.idTransaction ||
+      data?.reference_id ||
+      data?.id ||
+      payload?.identifier ||
+      `syncpay_anu_${Date.now()}`
     );
 
     await supabase.from('webhook_raw_events').insert({
@@ -631,7 +639,7 @@ Deno.serve(async (req: Request) => {
       'cash_out.refunded',
     ];
 
-    if (revokedStatuses.some((s) => rawStatus.includes(s))) {
+    if (revokedStatuses.some((s) => statusCandidates.some((c) => c.includes(s)))) {
       const nowIso = new Date().toISOString();
       await supabase.from('authorized_purchases').delete().ilike('email', email);
 
@@ -700,6 +708,7 @@ Deno.serve(async (req: Request) => {
     ];
     const approvedStatuses = [
       'cobranca_paga',
+      'fatura_paga',
       'assinatura_ativada',
       'assinatura_renovada',
       'assinatura_completada',
@@ -707,23 +716,41 @@ Deno.serve(async (req: Request) => {
       'pago',
       'paid',
       'approved',
+      'aprovado',
+      'aprovada',
       'completed',
+      'completa',
+      'completo',
       'confirmed',
+      'confirmado',
+      'confirmada',
       'active',
       'ativo',
+      'ativa',
       'succeeded',
       'success',
       'authorized',
+      'autorizado',
+      'autorizada',
       'payment.approved',
       'payment_approved',
       'order.paid',
       'pix.paid',
+      'charge.paid',
+      'invoice.paid',
+      'subscription.activated',
+      'subscription.active',
       'cash_out.completed',
       'cash_in.completed',
     ];
 
-    const isPending = pendingStatuses.some((p) => rawStatus.includes(p));
-    const isApproved = Boolean(rawStatus) && !isPending && approvedStatuses.some((s) => rawStatus.includes(s));
+    const hasApprovedCandidate = statusCandidates.some((c) =>
+      approvedStatuses.some((s) => c.includes(s))
+    );
+    const allPending =
+      statusCandidates.length > 0 &&
+      statusCandidates.every((c) => pendingStatuses.some((p) => c.includes(p)));
+    const isApproved = hasApprovedCandidate && !allPending;
 
     if (!isApproved) {
       return new Response(

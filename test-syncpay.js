@@ -7,6 +7,7 @@
 
 const email = process.argv[2] || 'comprador.teste@gmail.com';
 const plano = (process.argv[3] || 'vitalicio').toLowerCase() === 'anual' ? 'anual' : 'vitalicio';
+const nome = process.argv[4] || (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico');
 
 const endpoint =
   plano === 'anual'
@@ -16,13 +17,13 @@ const endpoint =
 const fakeSyncPayPayload = {
   event: 'transaction.updated',
   status: 'paid',
-  identifier: `syncpay_test_${Date.now()}`,
+  identifier: `syncpay_admin_${Date.now()}`,
   reference_id: `order_${Date.now()}`,
   amount: plano === 'anual' ? 97.0 : 147.0,
   payment_method: 'pix',
   description: `Pozzoli Melódico no Bolso - Plano ${plano.toUpperCase()}`,
   client: {
-    name: 'Aluno Teste SyncPay',
+    name: nome,
     cpf: '123.456.789-00',
     email: email,
     phone: '+5511999999999',
