@@ -2,13 +2,22 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-syncpay-signature, x-webhook-secret',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-syncpay-signature, x-webhook-secret, x-subscription-event',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
 const APP_BASE_URL = 'https://pozzoli-melodico.vercel.app';
-const FIXED_PLAN: 'anual' = 'anual';
+const FIXED_PLAN = 'anual';
 const FALLBACK_PLAN_ID = 'f39952e0-e370-4c07-8b21-08553ce6cb37';
+const BREVO_SENDER = { name: 'Pozzoli Melódico no Bolso', email: 'darlanmarley@gmail.com' };
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
 
 async function sha256Hex(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
@@ -28,7 +37,6 @@ async function issuePasswordToken(
   const tokenHash = await sha256Hex(rawToken);
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-  // Invalida tokens anteriores ainda não utilizados deste usuário
   await supabase
     .from('password_reset_tokens')
     .update({ used_at: new Date().toISOString() })
@@ -61,38 +69,38 @@ async function sendBrevoEmail(
       return { ok: false, error: 'Missing BREVO_API_KEY' };
     }
 
+    const displayName = name || email.split('@')[0];
+
     if (mode === 'refund') {
       const htmlContent = `
         <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px 16px; color: #1f2937;">
           <h2 style="color: #dc2626; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
             Reembolso Confirmado - Pozzoli Melódico no Bolso
           </h2>
-          <p style="font-size: 15px; line-height: 1.6; color: #1f2937; margin: 0 0 14px 0;">
-            Olá, <strong>${name || email.split('@')[0]}</strong>.
+          <p style="font-size: 15px; line-height: 1.6; margin: 0 0 14px 0;">
+            Olá, <strong>${displayName}</strong>.
           </p>
-          <p style="font-size: 15px; line-height: 1.6; color: #1f2937; margin: 0 0 14px 0;">
-            Confirmamos que o reembolso/cancelamento da sua compra do aplicativo <strong>Pozzoli Melódico no Bolso</strong> foi processado com sucesso.
+          <p style="font-size: 15px; line-height: 1.6; margin: 0 0 14px 0;">
+            Confirmamos que o reembolso/cancelamento da sua assinatura do aplicativo <strong>Pozzoli Melódico no Bolso</strong> foi processado com sucesso.
           </p>
-          <p style="font-size: 15px; line-height: 1.6; color: #1f2937; margin: 0 0 20px 0;">
+          <p style="font-size: 15px; line-height: 1.6; margin: 0 0 20px 0;">
             Com isso, o seu acesso ao aplicativo foi encerrado automaticamente. Caso queira voltar a estudar conosco no futuro, será sempre muito bem-vindo!
           </p>
           <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 24px 0;" />
-          <p style="font-size: 12px; color: #6b7280; margin: 0;">
-            Equipe Pozzoli Melódico no Bolso
-          </p>
+          <p style="font-size: 12px; color: #6b7280; margin: 0;">Equipe Pozzoli Melódico no Bolso</p>
         </div>
       `;
 
       const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
         headers: {
-          'accept': 'application/json',
+          accept: 'application/json',
           'api-key': brevoApiKey,
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          sender: { name: 'Pozzoli Melódico no Bolso', email: 'darlanmarley@gmail.com' },
-          to: [{ email, name: name || email.split('@')[0] }],
+          sender: BREVO_SENDER,
+          to: [{ email, name: displayName }],
           subject: 'Pozzoli Melódico no Bolso - Reembolso Confirmado',
           htmlContent,
         }),
@@ -118,7 +126,7 @@ async function sendBrevoEmail(
 
     const paragraph1 = isRecovery
       ? 'Recebemos uma solicitação para redefinir a senha da sua conta no aplicativo <strong>Pozzoli Melódico no Bolso</strong>.'
-      : 'Sua compra do <strong>Plano Anual (365 dias)</strong> foi confirmada! Agora é só cadastrar a sua senha para acessar o aplicativo.';
+      : 'Sua assinatura do <strong>Plano Anual (365 dias)</strong> foi confirmada! Agora é só cadastrar a sua senha para acessar o aplicativo.';
 
     const paragraph2 = isRecovery
       ? 'Clique no botão abaixo para cadastrar a sua nova senha. O link é de uso único e expira em 24 horas.'
@@ -134,12 +142,8 @@ async function sendBrevoEmail(
         <h2 style="color: #ea580c; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
           ${titleText}
         </h2>
-        <p style="font-size: 15px; line-height: 1.6; color: #1f2937; margin: 0 0 14px 0;">
-          ${paragraph1}
-        </p>
-        <p style="font-size: 15px; line-height: 1.6; color: #1f2937; margin: 0 0 24px 0;">
-          ${paragraph2}
-        </p>
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 14px 0;">${paragraph1}</p>
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">${paragraph2}</p>
         <div style="margin: 26px 0;">
           <a href="${createPasswordUrl}"
              style="background-color: #ea580c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 16px; padding: 14px 28px; border-radius: 8px; display: inline-block;">
@@ -160,13 +164,13 @@ async function sendBrevoEmail(
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: {
-        'accept': 'application/json',
+        accept: 'application/json',
         'api-key': brevoApiKey,
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        sender: { name: 'Pozzoli Melódico no Bolso', email: 'darlanmarley@gmail.com' },
-        to: [{ email, name: name || email.split('@')[0] }],
+        sender: BREVO_SENDER,
+        to: [{ email, name: displayName }],
         subject: subjectText,
         htmlContent,
       }),
@@ -180,23 +184,30 @@ async function sendBrevoEmail(
   }
 }
 
+function isValidEmail(value: string): boolean {
+  return value.includes('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
 function findEmailRecursively(obj: any): string {
   if (!obj) return '';
   if (typeof obj === 'string') {
     const trimmed = obj.trim().toLowerCase();
-    if (trimmed.includes('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      return trimmed;
-    }
-    return '';
+    return isValidEmail(trimmed) ? trimmed : '';
   }
   if (typeof obj === 'object') {
-    const priorityKeys = ['email', 'customer_email', 'client_email', 'buyer_email', 'payer_email', 'user_email'];
+    const priorityKeys = [
+      'email',
+      'customer_email',
+      'client_email',
+      'buyer_email',
+      'payer_email',
+      'subscriber_email',
+      'user_email',
+    ];
     for (const key of priorityKeys) {
       if (typeof obj[key] === 'string') {
-        const emailCandidate = obj[key].trim().toLowerCase();
-        if (emailCandidate.includes('@') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailCandidate)) {
-          return emailCandidate;
-        }
+        const candidate = obj[key].trim().toLowerCase();
+        if (isValidEmail(candidate)) return candidate;
       }
     }
     for (const key of Object.keys(obj)) {
@@ -212,7 +223,15 @@ function findEmailRecursively(obj: any): string {
 
 function findNameRecursively(obj: any): string {
   if (!obj || typeof obj !== 'object') return '';
-  const priorityKeys = ['name', 'full_name', 'customer_name', 'client_name', 'buyer_name', 'payer_name'];
+  const priorityKeys = [
+    'name',
+    'full_name',
+    'customer_name',
+    'client_name',
+    'buyer_name',
+    'payer_name',
+    'subscriber_name',
+  ];
   for (const key of priorityKeys) {
     if (typeof obj[key] === 'string' && obj[key].trim()) {
       return obj[key].trim();
@@ -240,20 +259,21 @@ async function findUserByEmail(supabase: any, email: string) {
   if (existingProfile?.id) {
     userId = existingProfile.id;
     if (existingProfile.name) userName = existingProfile.name;
-  } else {
-    let page = 1;
-    while (page <= 10 && !userId) {
-      const { data: listData } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
-      const users = listData?.users || [];
-      const found = users.find((u: any) => u.email?.toLowerCase() === email);
-      if (found) {
-        userId = found.id;
-        userName = found.user_metadata?.name || found.user_metadata?.full_name || userName;
-        break;
-      }
-      if (users.length < 200) break;
-      page += 1;
+    return { userId, userName };
+  }
+
+  let page = 1;
+  while (page <= 15 && !userId) {
+    const { data: listData } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+    const users = listData?.users || [];
+    const found = users.find((u: any) => u.email?.toLowerCase() === email);
+    if (found) {
+      userId = found.id;
+      userName = found.user_metadata?.name || found.user_metadata?.full_name || userName;
+      break;
     }
+    if (users.length < 200) break;
+    page += 1;
   }
 
   return { userId, userName };
@@ -270,16 +290,88 @@ function isPlanBlocked(userPlano: any): string | null {
   return null;
 }
 
+const REVOKED_STATUSES = [
+  'assinatura_cancelada',
+  'assinatura_expirada',
+  'assinatura_suspensa',
+  'assinatura_em_atraso',
+  'cobranca_falhou',
+  'refunded',
+  'refund',
+  'chargedback',
+  'chargeback',
+  'canceled',
+  'cancelled',
+  'expired',
+  'reembolsado',
+  'estornado',
+  'cancelado',
+  'med',
+  'dispute',
+  'pix.refunded',
+  'order.refunded',
+  'payment.refunded',
+  'cash_in.refunded',
+  'cash_out.refunded',
+];
+
+const PENDING_STATUSES = [
+  'waiting_payment',
+  'waiting',
+  'pending',
+  'created',
+  'processing',
+  'aguardando',
+  'gerado',
+  'cobranca_gerada',
+  'assinatura_criada',
+];
+
+const APPROVED_STATUSES = [
+  'cobranca_paga',
+  'fatura_paga',
+  'assinatura_ativada',
+  'assinatura_renovada',
+  'assinatura_completada',
+  'paga',
+  'pago',
+  'paid',
+  'approved',
+  'aprovado',
+  'aprovada',
+  'completed',
+  'completa',
+  'completo',
+  'confirmed',
+  'confirmado',
+  'confirmada',
+  'active',
+  'ativo',
+  'ativa',
+  'succeeded',
+  'success',
+  'authorized',
+  'autorizado',
+  'autorizada',
+  'payment.approved',
+  'payment_approved',
+  'order.paid',
+  'pix.paid',
+  'charge.paid',
+  'invoice.paid',
+  'subscription.activated',
+  'subscription.active',
+  'cash_out.completed',
+  'cash_in.completed',
+];
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-      status: 405,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
   try {
@@ -289,26 +381,28 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const payload = await req.json();
+    const rawBody = await req.text();
+    let payload: any = {};
+    if (rawBody.trim()) {
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return jsonResponse({ received: true, warning: 'Payload não é JSON válido' }, 200);
+      }
+    }
 
-    // ========================================================================
-    // AÇÃO 1: RECUPERAÇÃO DE SENHA ("Esqueceu a senha?") VIA BREVO
-    // ========================================================================
+    // ------------------------------------------------------------------------
+    // AÇÃO 1: RECUPERAÇÃO DE SENHA ("Esqueceu a senha?")
+    // ------------------------------------------------------------------------
     if (payload?.action === 'forgot_password') {
       const targetEmail = String(payload?.email || '').trim().toLowerCase();
-      if (!targetEmail || !targetEmail.includes('@')) {
-        return new Response(
-          JSON.stringify({ error: 'Informe um e-mail válido.' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+      if (!isValidEmail(targetEmail)) {
+        return jsonResponse({ error: 'Informe um e-mail válido.' }, 400);
       }
 
       const { userId, userName } = await findUserByEmail(supabase, targetEmail);
       if (!userId) {
-        return new Response(
-          JSON.stringify({ error: 'E-mail não encontrado em nossa base de alunos.' }),
-          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ error: 'E-mail não encontrado em nossa base de alunos.' }, 404);
       }
 
       const { data: userPlano } = await supabase
@@ -319,50 +413,41 @@ Deno.serve(async (req: Request) => {
 
       const blockedReason = isPlanBlocked(userPlano);
       if (blockedReason) {
-        return new Response(
-          JSON.stringify({ error: blockedReason }),
-          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ error: blockedReason }, 403);
       }
 
       const emailResult = await sendBrevoEmail(supabase, targetEmail, userName, userId, 'recovery');
       if (!emailResult.ok) {
-        return new Response(
-          JSON.stringify({ error: 'Falha ao enviar e-mail de recuperação via Brevo.', brevo: emailResult }),
-          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        return jsonResponse(
+          { error: 'Falha ao enviar e-mail de recuperação via Brevo.', brevo: emailResult },
+          502
         );
       }
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          message: 'E-mail de recuperação de senha enviado com sucesso!',
-          email: targetEmail,
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        message: 'E-mail de recuperação de senha enviado com sucesso!',
+        email: targetEmail,
+      });
     }
 
-    // ========================================================================
+    // ------------------------------------------------------------------------
     // AÇÃO 2: VALIDAR ACESSO DE COMPRA ("VALIDE SEU ACESSO AQUI")
-    // Envia link seguro com token único por e-mail para criar/validar senha
-    // ========================================================================
+    // ------------------------------------------------------------------------
     if (payload?.action === 'validate_purchase_access') {
       const targetEmail = String(payload?.email || '').trim().toLowerCase();
-      if (!targetEmail || !targetEmail.includes('@')) {
-        return new Response(
-          JSON.stringify({ error: 'Informe um e-mail válido.' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+      if (!isValidEmail(targetEmail)) {
+        return jsonResponse({ error: 'Informe um e-mail válido.' }, 400);
       }
 
       const { userId, userName } = await findUserByEmail(supabase, targetEmail);
       if (!userId) {
-        return new Response(
-          JSON.stringify({
-            error: 'E-mail de compra não encontrado. Verifique se digitou o mesmo e-mail usado na compra ou se o pagamento já foi aprovado.',
-          }),
-          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        return jsonResponse(
+          {
+            error:
+              'E-mail de compra não encontrado. Verifique se digitou o mesmo e-mail usado na compra ou se o pagamento já foi aprovado.',
+          },
+          404
         );
       }
 
@@ -374,57 +459,45 @@ Deno.serve(async (req: Request) => {
 
       const blockedReason = isPlanBlocked(userPlano);
       if (blockedReason) {
-        return new Response(
-          JSON.stringify({ error: blockedReason }),
-          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ error: blockedReason }, 403);
       }
 
-      // Sempre envia o e-mail com o link de criação/validação de senha
       const emailResult = await sendBrevoEmail(supabase, targetEmail, userName, userId, 'welcome');
       if (!emailResult.ok) {
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             error: 'Compra confirmada, mas houve erro ao enviar o e-mail pelo Brevo. Tente novamente em instantes.',
             brevo: emailResult,
-          }),
-          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          },
+          502
         );
       }
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          message: 'Compra confirmada! Enviamos para o seu e-mail o link seguro para você cadastrar sua senha e entrar.',
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        message:
+          'Compra confirmada! Enviamos para o seu e-mail o link seguro para você cadastrar sua senha e entrar.',
+      });
     }
 
-    // ========================================================================
-    // AÇÃO 3: DEFINIR / REDEFINIR SENHA NA TELA /criar-senha (COM TOKEN ÚNICO)
-    // ========================================================================
+    // ------------------------------------------------------------------------
+    // AÇÃO 3: DEFINIR / REDEFINIR SENHA COM TOKEN ÚNICO (/criar-senha)
+    // ------------------------------------------------------------------------
     if (payload?.action === 'set_password') {
       const targetEmail = String(payload?.email || '').trim().toLowerCase();
       const newPassword = String(payload?.password || '');
       const rawToken = String(payload?.token || '').trim();
 
-      if (!targetEmail || !targetEmail.includes('@')) {
-        return new Response(
-          JSON.stringify({ error: 'E-mail inválido.' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+      if (!isValidEmail(targetEmail)) {
+        return jsonResponse({ error: 'E-mail inválido.' }, 400);
       }
       if (!newPassword || newPassword.length < 6) {
-        return new Response(
-          JSON.stringify({ error: 'A senha deve ter pelo menos 6 caracteres.' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ error: 'A senha deve ter pelo menos 6 caracteres.' }, 400);
       }
       if (!rawToken || rawToken.length < 16) {
-        return new Response(
-          JSON.stringify({ error: 'Link de segurança inválido ou incompleto. Solicite um novo link em "Esqueceu a senha?".' }),
-          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        return jsonResponse(
+          { error: 'Link de segurança inválido ou incompleto. Solicite um novo link em "Esqueceu a senha?".' },
+          401
         );
       }
 
@@ -437,9 +510,9 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (!tokenRow || tokenRow.used_at || new Date(tokenRow.expires_at) < new Date()) {
-        return new Response(
-          JSON.stringify({ error: 'Este link expirou ou já foi utilizado. Solicite um novo link em "Esqueceu a senha?".' }),
-          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        return jsonResponse(
+          { error: 'Este link expirou ou já foi utilizado. Solicite um novo link em "Esqueceu a senha?".' },
+          401
         );
       }
 
@@ -452,10 +525,7 @@ Deno.serve(async (req: Request) => {
 
       const blockedReason = isPlanBlocked(userPlano);
       if (blockedReason) {
-        return new Response(
-          JSON.stringify({ error: blockedReason }),
-          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ error: blockedReason }, 403);
       }
 
       const { error: updateErr } = await supabase.auth.admin.updateUserById(userId, {
@@ -464,10 +534,7 @@ Deno.serve(async (req: Request) => {
       });
 
       if (updateErr) {
-        return new Response(
-          JSON.stringify({ error: 'Erro ao atualizar a senha: ' + updateErr.message }),
-          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ error: 'Erro ao atualizar a senha: ' + updateErr.message }, 500);
       }
 
       const nowIso = new Date().toISOString();
@@ -483,20 +550,17 @@ Deno.serve(async (req: Request) => {
           .eq('id', userId);
       }
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          message: 'Senha atualizada com sucesso!',
-          user_id: userId,
-          email: targetEmail,
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        message: 'Senha atualizada com sucesso!',
+        user_id: userId,
+        email: targetEmail,
+      });
     }
 
-    // ========================================================================
-    // AÇÃO 4: WEBHOOK SYNCPAY (COMPRA APROVADA OU REEMBOLSO AUTOMÁTICO)
-    // ========================================================================
+    // ------------------------------------------------------------------------
+    // AÇÃO 4: WEBHOOK SYNCPAY - PLANO ANUAL
+    // ------------------------------------------------------------------------
     const expectedSecret = Deno.env.get('SYNCPAY_WEBHOOK_SECRET') || '';
     if (expectedSecret) {
       const reqUrl = new URL(req.url);
@@ -506,25 +570,20 @@ Deno.serve(async (req: Request) => {
         req.headers.get('x-syncpay-signature') ||
         '';
       if (providedSecret !== expectedSecret) {
-        return new Response(JSON.stringify({ error: 'Unauthorized webhook request' }), {
-          status: 401,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: 'Unauthorized webhook request' }, 401);
       }
     }
 
-    // Identificar payloads de teste do SyncPay ou de ping
-    const payloadStr = JSON.stringify(payload).toLowerCase();
+    const payloadLower = JSON.stringify(payload).toLowerCase();
     const isTestWebhook =
-      payloadStr.includes('test webhook') ||
-      payloadStr.includes('this is a test') ||
+      payloadLower.includes('test webhook') ||
+      payloadLower.includes('this is a test') ||
       payload?.event === 'test' ||
       payload?.type === 'test' ||
       payload?.status === 'test' ||
       String(payload?.message || '').toLowerCase().includes('test');
 
     if (isTestWebhook) {
-      console.log('SyncPay test webhook recebido com sucesso.');
       await supabase.from('webhook_raw_events').insert({
         provider: `syncpay-${FIXED_PLAN}`,
         event_type: 'test_ping',
@@ -534,23 +593,15 @@ Deno.serve(async (req: Request) => {
         payload,
       });
 
-      return new Response(
-        JSON.stringify({
-          received: true,
-          success: true,
-          message: 'Webhook de teste validado com sucesso pelo Pozzoli Melódico!',
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        received: true,
+        success: true,
+        message: 'Webhook de teste validado com sucesso pelo Pozzoli Melódico!',
+      });
     }
 
     const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
-
-    const email = (
-      findEmailRecursively(data) ||
-      findEmailRecursively(payload)
-    ).trim().toLowerCase();
-
+    const email = (findEmailRecursively(data) || findEmailRecursively(payload)).trim().toLowerCase();
     const foundName = findNameRecursively(data) || findNameRecursively(payload);
     const name = (foundName || (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico')).trim();
 
@@ -577,20 +628,20 @@ Deno.serve(async (req: Request) => {
       payload?.event,
       payload?.type,
     ]
-      .filter((v) => typeof v === 'string' && v.trim().length > 0)
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
       .map((v) => v.trim().toLowerCase());
 
     const rawStatus = statusCandidates[0] || '';
 
     const transactionId = String(
       data?.transaction?.id ||
-      payload?.transaction?.id ||
-      data?.identifier ||
-      data?.idTransaction ||
-      data?.reference_id ||
-      data?.id ||
-      payload?.identifier ||
-      `syncpay_anu_${Date.now()}`
+        payload?.transaction?.id ||
+        data?.identifier ||
+        data?.idTransaction ||
+        data?.reference_id ||
+        data?.id ||
+        payload?.identifier ||
+        `syncpay_anu_${Date.now()}`
     );
 
     await supabase.from('webhook_raw_events').insert({
@@ -602,44 +653,16 @@ Deno.serve(async (req: Request) => {
       payload,
     });
 
-    if (!email || !email.includes('@')) {
-      console.warn('Webhook recebido sem e-mail identificável:', payload);
-      return new Response(
-        JSON.stringify({
-          received: true,
-          warning: 'Nenhum e-mail de comprador identificado no payload',
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    if (!isValidEmail(email)) {
+      console.warn('Webhook anual recebido sem e-mail identificável:', payload);
+      return jsonResponse({
+        received: true,
+        warning: 'Nenhum e-mail de comprador identificado no payload',
+      });
     }
 
-    // 1) Reembolso / estorno / chargeback / cancelamento
-    const revokedStatuses = [
-      'assinatura_cancelada',
-      'assinatura_expirada',
-      'assinatura_suspensa',
-      'assinatura_em_atraso',
-      'cobranca_falhou',
-      'refunded',
-      'refund',
-      'chargedback',
-      'chargeback',
-      'canceled',
-      'cancelled',
-      'expired',
-      'reembolsado',
-      'estornado',
-      'cancelado',
-      'med',
-      'dispute',
-      'pix.refunded',
-      'order.refunded',
-      'payment.refunded',
-      'cash_in.refunded',
-      'cash_out.refunded',
-    ];
-
-    if (revokedStatuses.some((s) => statusCandidates.some((c) => c.includes(s)))) {
+    // 4.1) Reembolso / estorno / chargeback / cancelamento
+    if (REVOKED_STATUSES.some((s) => statusCandidates.some((c) => c.includes(s)))) {
       const nowIso = new Date().toISOString();
       await supabase.from('authorized_purchases').delete().ilike('email', email);
 
@@ -680,90 +703,35 @@ Deno.serve(async (req: Request) => {
       }
 
       const emailResult = await sendBrevoEmail(supabase, email, name || userName, userId, 'refund');
-      return new Response(
-        JSON.stringify({
-          success: true,
-          action: 'access_revoked',
-          message: 'Reembolso processado: acesso bloqueado imediatamente e e-mail enviado!',
-          email,
-          user_id: userId,
-          status: 'cancelado',
-          brevo: emailResult,
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        action: 'access_revoked',
+        message: 'Reembolso processado: acesso bloqueado imediatamente e e-mail enviado!',
+        email,
+        user_id: userId,
+        status: 'cancelado',
+        brevo: emailResult,
+      });
     }
 
-    // 2) Aprovação explícita (nunca aprova quando status está vazio ou pendente)
-    const pendingStatuses = [
-      'waiting_payment',
-      'waiting',
-      'pending',
-      'created',
-      'processing',
-      'aguardando',
-      'gerado',
-      'cobranca_gerada',
-      'assinatura_criada',
-    ];
-    const approvedStatuses = [
-      'cobranca_paga',
-      'fatura_paga',
-      'assinatura_ativada',
-      'assinatura_renovada',
-      'assinatura_completada',
-      'paga',
-      'pago',
-      'paid',
-      'approved',
-      'aprovado',
-      'aprovada',
-      'completed',
-      'completa',
-      'completo',
-      'confirmed',
-      'confirmado',
-      'confirmada',
-      'active',
-      'ativo',
-      'ativa',
-      'succeeded',
-      'success',
-      'authorized',
-      'autorizado',
-      'autorizada',
-      'payment.approved',
-      'payment_approved',
-      'order.paid',
-      'pix.paid',
-      'charge.paid',
-      'invoice.paid',
-      'subscription.activated',
-      'subscription.active',
-      'cash_out.completed',
-      'cash_in.completed',
-    ];
-
+    // 4.2) Confirmação de pagamento aprovado
     const hasApprovedCandidate = statusCandidates.some((c) =>
-      approvedStatuses.some((s) => c.includes(s))
+      APPROVED_STATUSES.some((s) => c.includes(s))
     );
     const allPending =
       statusCandidates.length > 0 &&
-      statusCandidates.every((c) => pendingStatuses.some((p) => c.includes(p)));
-    const isApproved = hasApprovedCandidate && !allPending;
+      statusCandidates.every((c) => PENDING_STATUSES.some((p) => c.includes(p)));
 
-    if (!isApproved) {
-      return new Response(
-        JSON.stringify({
-          received: true,
-          action: 'ignored_status',
-          message: `Status '${rawStatus || 'vazio'}' ignorado (aguardando confirmação de pagamento).`,
-          email,
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    if (!hasApprovedCandidate || allPending) {
+      return jsonResponse({
+        received: true,
+        action: 'ignored_status',
+        message: `Status '${rawStatus || 'vazio'}' ignorado (aguardando confirmação de pagamento).`,
+        email,
+      });
     }
 
+    // 4.3) Provisionamento automático em auth.users + profiles + users_plano + authorized_purchases
     const nowIso = new Date().toISOString();
     const expiresAtIso = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -781,7 +749,7 @@ Deno.serve(async (req: Request) => {
     let userId: string | null = null;
     const randomInitialPassword = `${crypto.randomUUID()}!Pz9#${Date.now()}`;
 
-    const { data: createdUser } = await supabase.auth.admin.createUser({
+    const { data: createdUser, error: createErr } = await supabase.auth.admin.createUser({
       email,
       password: randomInitialPassword,
       email_confirm: true,
@@ -797,6 +765,9 @@ Deno.serve(async (req: Request) => {
     if (createdUser?.user) {
       userId = createdUser.user.id;
     } else {
+      if (createErr) {
+        console.warn('createUser fallback para findUserByEmail:', createErr.message);
+      }
       const found = await findUserByEmail(supabase, email);
       userId = found.userId;
       if (userId) {
@@ -852,26 +823,23 @@ Deno.serve(async (req: Request) => {
 
     const emailResult = await sendBrevoEmail(supabase, email, name, userId, 'welcome');
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        message: 'Acesso ANUAL (365 dias) liberado com sucesso e e-mail enviado!',
-        email,
-        user_id: userId,
-        plano: FIXED_PLAN,
-        expires_at: expiresAtIso,
-        brevo: emailResult,
-      }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({
+      success: true,
+      message: 'Acesso ANUAL (365 dias) liberado com sucesso e e-mail enviado!',
+      email,
+      user_id: userId,
+      plano: FIXED_PLAN,
+      expires_at: expiresAtIso,
+      brevo: emailResult,
+    });
   } catch (err) {
     console.error('Erro inesperado no webhook-anual:', err);
-    return new Response(
-      JSON.stringify({
+    return jsonResponse(
+      {
         error: 'Erro interno no processamento do webhook',
         details: err instanceof Error ? err.message : String(err),
-      }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      },
+      500
     );
   }
 });
