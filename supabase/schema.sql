@@ -127,7 +127,7 @@ create table if not exists public.profiles (
   instrument text default 'Voz / Solfejo',
   avatar text default '🎵',
   photo_url text,
-  plan text default 'vitalicio',
+  plan text default null,
   daily_goal_minutes integer default 15,
   streak_days integer default 1,
   last_practice_date date default current_date,
@@ -203,7 +203,7 @@ create trigger trg_protect_profile_billing_fields
   before update on public.profiles
   for each row execute procedure public.protect_profile_billing_fields();
 
--- 4. Trigger para criar profile + users_plano automaticamente no cadastro do usuário
+-- 4. Trigger para criar profile (+ users_plano somente quando um plano explícito vier no metadata, ex: webhooks)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -213,12 +213,14 @@ declare
   v_plano_nome text;
   v_plano_id uuid;
 begin
-  v_plano_nome := coalesce(new.raw_user_meta_data->>'plan', 'vitalicio');
+  v_plano_nome := nullif(trim(coalesce(new.raw_user_meta_data->>'plan', '')), '');
 
-  select id into v_plano_id
-  from public.planos
-  where nome = v_plano_nome
-  limit 1;
+  if v_plano_nome is not null then
+    select id into v_plano_id
+    from public.planos
+    where nome = v_plano_nome
+    limit 1;
+  end if;
 
   insert into public.profiles (id, email, name, photo_url, plan)
   values (
@@ -226,19 +228,21 @@ begin
     new.email,
     coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', split_part(new.email, '@', 1)),
     new.raw_user_meta_data->>'avatar_url',
-    v_plano_nome
+    case when v_plano_id is not null then v_plano_nome else null end
   )
   on conflict (id) do nothing;
 
-  insert into public.users_plano (id, plano_id, data_inicio, data_final, status)
-  values (
-    new.id,
-    v_plano_id,
-    now(),
-    case when v_plano_nome = 'anual' then now() + interval '1 year' else null end,
-    'primeiro-acesso'
-  )
-  on conflict (id) do nothing;
+  if v_plano_id is not null then
+    insert into public.users_plano (id, plano_id, data_inicio, data_final, status)
+    values (
+      new.id,
+      v_plano_id,
+      now(),
+      case when v_plano_nome = 'anual' then now() + interval '1 year' else null end,
+      'primeiro-acesso'
+    )
+    on conflict (id) do nothing;
+  end if;
 
   return new;
 end;

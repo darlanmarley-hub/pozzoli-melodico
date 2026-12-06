@@ -2486,7 +2486,7 @@ export const loadUserDataFromSupabase = async (userId) => {
 
     if (error || !data) return null;
 
-    const resolvedPlan = userPlano?.planos?.nome || data.plan || 'vitalicio';
+    const resolvedPlan = userPlano?.planos?.nome || data.plan || null;
 
     const mergedProfile = {
       ...getProfile(),
