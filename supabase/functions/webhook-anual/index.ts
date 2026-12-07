@@ -669,6 +669,11 @@ Deno.serve(async (req: Request) => {
       const { userId, userName } = await findUserByEmail(supabase, email);
       if (userId) {
         await supabase
+          .from('user_plans')
+          .update({ status: 'cancelado', data_final: nowIso, updated_at: nowIso })
+          .eq('user_id', userId);
+
+        await supabase
           .from('users_plano')
           .update({ status: 'cancelado', data_final: nowIso, updated_at: nowIso })
           .eq('id', userId);
@@ -807,6 +812,21 @@ Deno.serve(async (req: Request) => {
         },
         { onConflict: 'id' }
       );
+
+      await supabase
+        .from('user_plans')
+        .upsert(
+          {
+            user_id: userId,
+            plano_id: FIXED_PLAN,
+            data_inicio: nowIso,
+            data_final: expiresAtIso,
+            status: 'primeiro-acesso',
+            syncpay_transaction_id: transactionId,
+            updated_at: nowIso,
+          },
+          { onConflict: 'user_id' }
+        );
 
       await supabase.from('users_plano').upsert(
         {
