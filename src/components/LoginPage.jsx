@@ -195,9 +195,9 @@ export default function LoginPage({ onLoginSuccess }) {
 
         // 2. Verifica se a compra não foi reembolsada/cancelada ou expirada (plano anual)
         const { data: userPlano } = await supabase
-          .from('users_plano')
+          .from('user_plans')
           .select('id, status, data_final')
-          .eq('id', sbUser.id)
+          .eq('user_id', sbUser.id)
           .maybeSingle();
 
         if (userPlano?.status === 'cancelado') {
@@ -217,9 +217,9 @@ export default function LoginPage({ onLoginSuccess }) {
         if (userPlano?.status === 'primeiro-acesso') {
           const nowIso = new Date().toISOString();
           await supabase
-            .from('users_plano')
+            .from('user_plans')
             .update({ status: 'ativo', updated_at: nowIso })
-            .eq('id', sbUser.id);
+            .eq('user_id', sbUser.id);
         }
 
         await loadUserDataFromSupabase(sbUser.id);
@@ -276,9 +276,9 @@ export default function LoginPage({ onLoginSuccess }) {
         }
 
         const { data: userPlano } = await supabase
-          .from('users_plano')
+          .from('user_plans')
           .select('id, status, data_final')
-          .eq('id', targetUser.id)
+          .eq('user_id', targetUser.id)
           .maybeSingle();
 
         if (userPlano?.status === 'cancelado') {
@@ -367,11 +367,11 @@ export default function LoginPage({ onLoginSuccess }) {
 
         const sbUser = data.user;
 
-        // Verifica status e validade do plano na tabela users_plano
+        // Verifica status e validade do plano na tabela user_plans
         const { data: userPlano } = await supabase
-          .from('users_plano')
+          .from('user_plans')
           .select('id, status, data_inicio, data_final, plano_id')
-          .eq('id', sbUser.id)
+          .eq('user_id', sbUser.id)
           .maybeSingle();
 
         if (userPlano?.status === 'cancelado') {
@@ -390,9 +390,9 @@ export default function LoginPage({ onLoginSuccess }) {
 
         if (userPlano?.status === 'primeiro-acesso') {
           await supabase
-            .from('users_plano')
+            .from('user_plans')
             .update({ status: 'ativo', updated_at: new Date().toISOString() })
-            .eq('id', sbUser.id);
+            .eq('user_id', sbUser.id);
         }
 
         const user = {

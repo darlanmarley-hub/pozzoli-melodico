@@ -311,9 +311,9 @@ Deno.serve(async (req: Request) => {
       }
 
       const { data: userPlano } = await supabase
-        .from('users_plano')
+        .from('user_plans')
         .select('status, data_final')
-        .eq('id', userId)
+        .eq('user_id', userId)
         .maybeSingle();
 
       const blockedReason = isPlanBlocked(userPlano);
@@ -365,9 +365,9 @@ Deno.serve(async (req: Request) => {
       }
 
       const { data: userPlano } = await supabase
-        .from('users_plano')
+        .from('user_plans')
         .select('status, data_final')
-        .eq('id', userId)
+        .eq('user_id', userId)
         .maybeSingle();
 
       const blockedReason = isPlanBlocked(userPlano);
@@ -443,9 +443,9 @@ Deno.serve(async (req: Request) => {
 
       const userId = tokenRow.user_id;
       const { data: userPlano } = await supabase
-        .from('users_plano')
+        .from('user_plans')
         .select('status, data_final')
-        .eq('id', userId)
+        .eq('user_id', userId)
         .maybeSingle();
 
       const blockedReason = isPlanBlocked(userPlano);
@@ -476,9 +476,9 @@ Deno.serve(async (req: Request) => {
 
       if (userPlano?.status === 'primeiro-acesso') {
         await supabase
-          .from('users_plano')
+          .from('user_plans')
           .update({ status: 'ativo', updated_at: nowIso })
-          .eq('id', userId);
+          .eq('user_id', userId);
       }
 
       return new Response(
@@ -557,30 +557,30 @@ Deno.serve(async (req: Request) => {
       payload?.action === 'refund'
         ? 'refunded'
         : headerEvent ||
-          data?.transaction?.status ||
-          payload?.transaction?.status ||
-          data?.status ||
-          data?.payment_status ||
-          data?.transaction_status ||
-          data?.event ||
-          data?.type ||
-          payload?.status ||
-          payload?.event ||
-          payload?.type ||
-          ''
+        data?.transaction?.status ||
+        payload?.transaction?.status ||
+        data?.status ||
+        data?.payment_status ||
+        data?.transaction_status ||
+        data?.event ||
+        data?.type ||
+        payload?.status ||
+        payload?.event ||
+        payload?.type ||
+        ''
     )
       .trim()
       .toLowerCase();
 
     const transactionId = String(
       data?.transaction?.id ||
-        payload?.transaction?.id ||
-        data?.identifier ||
-        data?.idTransaction ||
-        data?.reference_id ||
-        data?.id ||
-        payload?.identifier ||
-        `syncpay_vit_${Date.now()}`
+      payload?.transaction?.id ||
+      data?.identifier ||
+      data?.idTransaction ||
+      data?.reference_id ||
+      data?.id ||
+      payload?.identifier ||
+      `syncpay_vit_${Date.now()}`
     );
 
     await supabase.from('webhook_raw_events').insert({
@@ -639,11 +639,6 @@ Deno.serve(async (req: Request) => {
           .from('user_plans')
           .update({ status: 'cancelado', data_final: nowIso, updated_at: nowIso })
           .eq('user_id', userId);
-
-        await supabase
-          .from('users_plano')
-          .update({ status: 'cancelado', data_final: nowIso, updated_at: nowIso })
-          .eq('id', userId);
 
         const { data: profileRow } = await supabase
           .from('profiles')
@@ -823,18 +818,6 @@ Deno.serve(async (req: Request) => {
           updated_at: nowIso,
         },
         { onConflict: 'user_id' }
-      );
-
-      await supabase.from('users_plano').upsert(
-        {
-          id: userId,
-          plano_id: planoRow?.id || FALLBACK_PLAN_ID,
-          data_inicio: nowIso,
-          data_final: null,
-          status: 'primeiro-acesso',
-          updated_at: nowIso,
-        },
-        { onConflict: 'id' }
       );
     }
 

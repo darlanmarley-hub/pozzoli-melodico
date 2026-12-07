@@ -2449,19 +2449,19 @@ export const syncUserDataToSupabase = async (overrides = {}) => {
 
     // Ativa status inicial 'primeiro-acesso' -> 'ativo' quando aplicável (sem criar/alterar plano pelo cliente)
     const { data: existingUserPlano } = await supabase
-      .from('users_plano')
+      .from('user_plans')
       .select('id, status, data_inicio')
-      .eq('id', userId)
+      .eq('user_id', userId)
       .maybeSingle();
 
     if (existingUserPlano?.status === 'primeiro-acesso') {
       await supabase
-        .from('users_plano')
+        .from('user_plans')
         .update({
           status: 'ativo',
           updated_at: new Date().toISOString()
         })
-        .eq('id', userId);
+        .eq('user_id', userId);
     }
   } catch (err) {
     console.warn('Falha ao sincronizar com o Supabase:', err);
@@ -2478,15 +2478,15 @@ export const loadUserDataFromSupabase = async (userId) => {
         .eq('id', userId)
         .maybeSingle(),
       supabase
-        .from('users_plano')
-        .select('status, data_inicio, data_final, plano_id, planos(nome, titulo)')
-        .eq('id', userId)
+        .from('user_plans')
+        .select('status, data_inicio, data_final, plano_id')
+        .eq('user_id', userId)
         .maybeSingle()
     ]);
 
     if (error || !data) return null;
 
-    const resolvedPlan = userPlano?.planos?.nome || data.plan || null;
+    const resolvedPlan = userPlano?.plano_id || data.plan || null;
 
     const mergedProfile = {
       ...getProfile(),

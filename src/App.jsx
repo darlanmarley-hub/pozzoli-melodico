@@ -153,9 +153,9 @@ export default function App() {
 
       // 2. Valida se o plano do usuário continua ativo na rota protegida
       const { data: userPlano } = await supabase
-        .from('users_plano')
+        .from('user_plans')
         .select('id, status, data_final')
-        .eq('id', sbUser.id)
+        .eq('user_id', sbUser.id)
         .maybeSingle();
 
       if (
