@@ -88,7 +88,7 @@ export default function LoginPage({ onLoginSuccess }) {
         }
       } else if (path.includes('/validar-acesso')) {
         setIsCreatePasswordMode(false);
-        setShowLoginModal(false);
+        setIsValidationMode(true);
         if (emailParam) {
           setValidationEmail(emailParam.trim().toLowerCase());
         }
