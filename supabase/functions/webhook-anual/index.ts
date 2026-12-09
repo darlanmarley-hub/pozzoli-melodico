@@ -59,7 +59,7 @@ async function sendBrevoEmail(
   email: string,
   name: string,
   userId: string | null,
-  mode: 'welcome' | 'recovery' | 'refund' = 'welcome',
+  mode: 'welcome' | 'create_password' | 'recovery' | 'refund' = 'welcome',
   customToken?: string
 ) {
   try {
@@ -110,47 +110,92 @@ async function sendBrevoEmail(
       return { ok: res.ok, status: res.status, data };
     }
 
+    if (mode === 'welcome') {
+      const htmlContent = `
+        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px 16px; color: #1f2937;">
+          <h2 style="color: #111827; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
+            Parabéns, ${displayName}!
+          </h2>
+          <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
+            Só mais alguns passos e você estará dentro do <strong>App Web Pozzoli Melódico</strong>.
+          </p>
+          <p style="font-size: 15px; line-height: 1.6; color: #111827; background-color: #f3f4f6; padding: 12px 14px; border-radius: 8px; margin: 0 0 18px 0;">
+            <strong>E-mail de acesso:</strong> ${email}
+          </p>
+          <p style="font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
+            Valide seu acesso clicando no botão abaixo.
+          </p>
+          <div style="margin: 26px 0;">
+            <a href="${APP_BASE_URL}"
+               style="background-color: #16a34a; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 14px 28px; border-radius: 8px; display: inline-block;">
+              VALIDAR ACESSO AO APP
+            </a>
+          </div>
+          <p style="font-size: 13px; color: #6b7280; margin: 26px 0 8px 0;">
+            Se o botão acima não abrir, copie e cole o link abaixo no seu navegador:
+          </p>
+          <p style="font-size: 13px; word-break: break-all; margin: 0;">
+            <a href="${APP_BASE_URL}" style="color: #2563eb; text-decoration: underline;">
+              ${APP_BASE_URL}
+            </a>
+          </p>
+        </div>
+      `;
+
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'api-key': brevoApiKey,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: BREVO_SENDER,
+          to: [{ email, name: displayName }],
+          subject: 'Libere seu acesso - Pozzoli Melódico no Bolso',
+          htmlContent,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    }
+
     if (!userId) {
       return { ok: false, error: 'Missing userId for tokenized password link' };
     }
 
-    const token = customToken || (await issuePasswordToken(supabase, userId, email, mode));
     const isRecovery = mode === 'recovery';
+    const tokenPurpose: 'welcome' | 'recovery' = isRecovery ? 'recovery' : 'welcome';
+    const token = customToken || (await issuePasswordToken(supabase, userId, email, tokenPurpose));
     const createPasswordUrl = `${APP_BASE_URL}/criar-senha?email=${encodeURIComponent(
       email
     )}&token=${encodeURIComponent(token)}${isRecovery ? '&mode=reset' : ''}`;
 
     const titleText = isRecovery
       ? 'Recuperação de Senha - Pozzoli Melódico no Bolso'
-      : `Parabéns, ${displayName}!`;
+      : 'Crie sua senha - Pozzoli Melódico no Bolso';
 
     const paragraph1 = isRecovery
       ? 'Recebemos uma solicitação para redefinir a senha da sua conta no aplicativo <strong>Pozzoli Melódico no Bolso</strong>.'
-      : 'Só mais alguns passos e você estará dentro do <strong>App Web Pozzoli Melódico</strong>.';
-
-    const accessEmailBlock = isRecovery
-      ? ''
-      : `<p style="font-size: 15px; line-height: 1.6; color: #111827; background-color: #f3f4f6; padding: 12px 14px; border-radius: 8px; margin: 0 0 18px 0;">
-           <strong>E-mail de acesso:</strong> ${email}
-         </p>`;
+      : 'Seu e-mail de compra foi validado! Agora falta só criar sua senha pessoal para entrar no <strong>App Web Pozzoli Melódico</strong>.';
 
     const paragraph2 = isRecovery
       ? 'Clique no botão abaixo para cadastrar a sua nova senha. O link é de uso único e expira em 24 horas.'
-      : 'Valide seu acesso clicando no botão abaixo.';
+      : 'Clique no botão abaixo para abrir a tela de criação de senha e acessar o app. O link é de uso único e expira em 24 horas.';
 
-    const buttonLabel = isRecovery ? 'Redefinir minha senha' : 'VALIDAR ACESSO AO APP';
+    const buttonLabel = isRecovery ? 'Redefinir minha senha' : 'Criar minha senha e entrar';
     const buttonColor = isRecovery ? '#ea580c' : '#16a34a';
     const subjectText = isRecovery
       ? 'Pozzoli Melódico no Bolso - Recuperação de senha'
-      : 'Libere seu acesso - Pozzoli Melódico no Bolso';
+      : 'Pozzoli Melódico no Bolso - Crie sua senha e entre no app';
 
     const htmlContent = `
       <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px 16px; color: #1f2937;">
         <h2 style="color: ${isRecovery ? '#ea580c' : '#111827'}; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
           ${titleText}
         </h2>
-        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">${paragraph1}</p>
-        ${accessEmailBlock}
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 14px 0;">${paragraph1}</p>
         <p style="font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">${paragraph2}</p>
         <div style="margin: 26px 0;">
           <a href="${createPasswordUrl}"
@@ -470,7 +515,7 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: blockedReason }, 403);
       }
 
-      const emailResult = await sendBrevoEmail(supabase, targetEmail, userName, userId, 'welcome');
+      const emailResult = await sendBrevoEmail(supabase, targetEmail, userName, userId, 'create_password');
       if (!emailResult.ok) {
         return jsonResponse(
           {
