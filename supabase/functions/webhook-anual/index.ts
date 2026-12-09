@@ -122,31 +122,39 @@ async function sendBrevoEmail(
 
     const titleText = isRecovery
       ? 'Recuperação de Senha - Pozzoli Melódico no Bolso'
-      : 'Bem-vindo ao Pozzoli Melódico no Bolso!';
+      : `Parabéns, ${displayName}!`;
 
     const paragraph1 = isRecovery
       ? 'Recebemos uma solicitação para redefinir a senha da sua conta no aplicativo <strong>Pozzoli Melódico no Bolso</strong>.'
-      : 'Sua assinatura do <strong>Plano Anual (365 dias)</strong> foi confirmada! Agora é só cadastrar a sua senha para acessar o aplicativo.';
+      : 'Só mais alguns passos e você estará dentro do <strong>App Web Pozzoli Melódico</strong>.';
+
+    const accessEmailBlock = isRecovery
+      ? ''
+      : `<p style="font-size: 15px; line-height: 1.6; color: #111827; background-color: #f3f4f6; padding: 12px 14px; border-radius: 8px; margin: 0 0 18px 0;">
+           <strong>E-mail de acesso:</strong> ${email}
+         </p>`;
 
     const paragraph2 = isRecovery
       ? 'Clique no botão abaixo para cadastrar a sua nova senha. O link é de uso único e expira em 24 horas.'
-      : 'Clique no botão abaixo para cadastrar a sua senha pessoal. O link é de uso único e expira em 24 horas.';
+      : 'Valide seu acesso clicando no botão abaixo.';
 
-    const buttonLabel = isRecovery ? 'Redefinir minha senha' : 'Criar minha senha';
+    const buttonLabel = isRecovery ? 'Redefinir minha senha' : 'VALIDAR ACESSO AO APP';
+    const buttonColor = isRecovery ? '#ea580c' : '#16a34a';
     const subjectText = isRecovery
       ? 'Pozzoli Melódico no Bolso - Recuperação de senha'
-      : 'Pozzoli Melódico no Bolso - Crie sua senha (Plano Anual)';
+      : 'Libere seu acesso - Pozzoli Melódico no Bolso';
 
     const htmlContent = `
       <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px 16px; color: #1f2937;">
-        <h2 style="color: #ea580c; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
+        <h2 style="color: ${isRecovery ? '#ea580c' : '#111827'}; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
           ${titleText}
         </h2>
-        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 14px 0;">${paragraph1}</p>
+        <p style="font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">${paragraph1}</p>
+        ${accessEmailBlock}
         <p style="font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">${paragraph2}</p>
         <div style="margin: 26px 0;">
           <a href="${createPasswordUrl}"
-             style="background-color: #ea580c; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 16px; padding: 14px 28px; border-radius: 8px; display: inline-block;">
+             style="background-color: ${buttonColor}; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 14px 28px; border-radius: 8px; display: inline-block;">
             ${buttonLabel}
           </a>
         </div>
