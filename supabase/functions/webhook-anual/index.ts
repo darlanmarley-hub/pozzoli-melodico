@@ -3,7 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type, x-syncpay-signature, x-webhook-secret, x-subscription-event',
+    'authorization, x-client-info, apikey, content-type, x-syncpay-signature, x-webhook-secret, x-webhook-token, x-subscription-event',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -606,8 +606,22 @@ Deno.serve(async (req: Request) => {
     const name = (foundName || (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico')).trim();
 
     const headerEvent = req.headers.get('x-subscription-event') || '';
+    const isGreennPayload = Boolean(
+      payload?.currentStatus !== undefined ||
+        payload?.sale ||
+        payload?.contract ||
+        req.headers.get('x-webhook-token')
+    );
+    const providerTag = `${isGreennPayload ? 'greenn' : 'syncpay'}-${FIXED_PLAN}`;
+
     const statusCandidates = [
       payload?.action === 'refund' ? 'refunded' : '',
+      data?.currentStatus,
+      payload?.currentStatus,
+      data?.sale?.status,
+      payload?.sale?.status,
+      data?.contract?.status,
+      payload?.contract?.status,
       data?.transaction?.status,
       payload?.transaction?.status,
       data?.charge?.status,
@@ -634,18 +648,22 @@ Deno.serve(async (req: Request) => {
     const rawStatus = statusCandidates[0] || '';
 
     const transactionId = String(
-      data?.transaction?.id ||
+      data?.sale?.id ||
+        payload?.sale?.id ||
+        data?.contract?.id ||
+        payload?.contract?.id ||
+        data?.transaction?.id ||
         payload?.transaction?.id ||
         data?.identifier ||
         data?.idTransaction ||
         data?.reference_id ||
         data?.id ||
         payload?.identifier ||
-        `syncpay_anu_${Date.now()}`
+        `${isGreennPayload ? 'greenn' : 'syncpay'}_anu_${Date.now()}`
     );
 
     await supabase.from('webhook_raw_events').insert({
-      provider: `syncpay-${FIXED_PLAN}`,
+      provider: providerTag,
       event_type: String(headerEvent || payload?.event || rawStatus || 'unknown'),
       transaction_id: transactionId,
       email: email || null,

@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-syncpay-signature, x-webhook-secret',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-syncpay-signature, x-webhook-secret, x-webhook-token, x-subscription-event',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -553,26 +553,52 @@ Deno.serve(async (req: Request) => {
     const name = (foundName || (email ? email.split('@')[0] : 'Aluno Pozzoli Melódico')).trim();
 
     const headerEvent = req.headers.get('x-subscription-event') || '';
-    const rawStatus = String(
-      payload?.action === 'refund'
-        ? 'refunded'
-        : headerEvent ||
-        data?.transaction?.status ||
-        payload?.transaction?.status ||
-        data?.status ||
-        data?.payment_status ||
-        data?.transaction_status ||
-        data?.event ||
-        data?.type ||
-        payload?.status ||
-        payload?.event ||
-        payload?.type ||
-        ''
-    )
-      .trim()
-      .toLowerCase();
+    const isGreennPayload = Boolean(
+      payload?.currentStatus !== undefined ||
+        payload?.sale ||
+        payload?.contract ||
+        req.headers.get('x-webhook-token')
+    );
+    const providerTag = `${isGreennPayload ? 'greenn' : 'syncpay'}-${FIXED_PLAN}`;
+
+    const statusCandidates = [
+      payload?.action === 'refund' ? 'refunded' : '',
+      data?.currentStatus,
+      payload?.currentStatus,
+      data?.sale?.status,
+      payload?.sale?.status,
+      data?.contract?.status,
+      payload?.contract?.status,
+      data?.transaction?.status,
+      payload?.transaction?.status,
+      data?.charge?.status,
+      payload?.charge?.status,
+      data?.invoice?.status,
+      payload?.invoice?.status,
+      data?.payment?.status,
+      payload?.payment?.status,
+      data?.subscription?.status,
+      payload?.subscription?.status,
+      data?.status,
+      data?.payment_status,
+      data?.transaction_status,
+      payload?.status,
+      headerEvent,
+      data?.event,
+      data?.type,
+      payload?.event,
+      payload?.type,
+    ]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim().toLowerCase());
+
+    const rawStatus = statusCandidates[0] || '';
 
     const transactionId = String(
+      data?.sale?.id ||
+      payload?.sale?.id ||
+      data?.contract?.id ||
+      payload?.contract?.id ||
       data?.transaction?.id ||
       payload?.transaction?.id ||
       data?.identifier ||
@@ -580,11 +606,11 @@ Deno.serve(async (req: Request) => {
       data?.reference_id ||
       data?.id ||
       payload?.identifier ||
-      `syncpay_vit_${Date.now()}`
+      `${isGreennPayload ? 'greenn' : 'syncpay'}_vit_${Date.now()}`
     );
 
     await supabase.from('webhook_raw_events').insert({
-      provider: `syncpay-${FIXED_PLAN}`,
+      provider: providerTag,
       event_type: String(headerEvent || payload?.event || rawStatus || 'unknown'),
       transaction_id: transactionId,
       email: email || null,
@@ -629,7 +655,7 @@ Deno.serve(async (req: Request) => {
       'cash_out.refunded',
     ];
 
-    if (revokedStatuses.some((s) => rawStatus.includes(s))) {
+    if (revokedStatuses.some((s) => statusCandidates.some((c) => c.includes(s)))) {
       const nowIso = new Date().toISOString();
       await supabase.from('authorized_purchases').delete().ilike('email', email);
 
@@ -720,8 +746,13 @@ Deno.serve(async (req: Request) => {
       'cash_in.completed',
     ];
 
-    const isPending = pendingStatuses.some((p) => rawStatus.includes(p));
-    const isApproved = Boolean(rawStatus) && !isPending && approvedStatuses.some((s) => rawStatus.includes(s));
+    const hasApprovedCandidate = statusCandidates.some((c) =>
+      approvedStatuses.some((s) => c.includes(s))
+    );
+    const allPending =
+      statusCandidates.length > 0 &&
+      statusCandidates.every((c) => pendingStatuses.some((p) => c.includes(p)));
+    const isApproved = hasApprovedCandidate && !allPending;
 
     if (!isApproved) {
       return new Response(
