@@ -86,6 +86,12 @@ export default function LoginPage({ onLoginSuccess }) {
           setCreatePwdEmail(emailParam.trim().toLowerCase());
           setEmail(emailParam.trim().toLowerCase());
         }
+      } else if (path.includes('/validar-acesso')) {
+        setIsCreatePasswordMode(false);
+        setShowLoginModal(false);
+        if (emailParam) {
+          setValidationEmail(emailParam.trim().toLowerCase());
+        }
       }
     } catch {
       // ignore

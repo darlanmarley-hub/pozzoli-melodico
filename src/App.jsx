@@ -37,6 +37,7 @@ export default function App() {
       const hash = (window.location.hash || '').toLowerCase();
       return (
         path.includes('/criar-senha') ||
+        path.includes('/validar-acesso') ||
         search.includes('token=') ||
         search.includes('mode=reset') ||
         hash.includes('type=recovery')

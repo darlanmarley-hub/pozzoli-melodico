@@ -111,6 +111,7 @@ async function sendBrevoEmail(
     }
 
     if (mode === 'welcome') {
+      const validateAccessUrl = `${APP_BASE_URL}/validar-acesso?email=${encodeURIComponent(email)}`;
       const htmlContent = `
         <div style="font-family: Arial, Helvetica, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px 16px; color: #1f2937;">
           <h2 style="color: #111827; font-size: 22px; font-weight: 700; margin: 0 0 18px 0;">
@@ -126,7 +127,7 @@ async function sendBrevoEmail(
             Valide seu acesso clicando no botão abaixo.
           </p>
           <div style="margin: 26px 0;">
-            <a href="${APP_BASE_URL}"
+            <a href="${validateAccessUrl}"
                style="background-color: #16a34a; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 14px 28px; border-radius: 8px; display: inline-block;">
               VALIDAR ACESSO AO APP
             </a>
@@ -135,8 +136,8 @@ async function sendBrevoEmail(
             Se o botão acima não abrir, copie e cole o link abaixo no seu navegador:
           </p>
           <p style="font-size: 13px; word-break: break-all; margin: 0;">
-            <a href="${APP_BASE_URL}" style="color: #2563eb; text-decoration: underline;">
-              ${APP_BASE_URL}
+            <a href="${validateAccessUrl}" style="color: #2563eb; text-decoration: underline;">
+              ${validateAccessUrl}
             </a>
           </p>
         </div>
