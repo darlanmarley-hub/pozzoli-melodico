@@ -18,6 +18,22 @@ export default function SeriesLibraryView({
   );
   const [showIosModal, setShowIosModal] = useState(false);
   const [showAndroidModal, setShowAndroidModal] = useState(false);
+  const [hideInstallBanner, setHideInstallBanner] = useState(() => {
+    try {
+      return localStorage.getItem('pozzoli_hide_install_banner') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleDismissInstallBanner = () => {
+    setHideInstallBanner(true);
+    try {
+      localStorage.setItem('pozzoli_hide_install_banner', '1');
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     const syncPrompt = () => {
@@ -96,25 +112,60 @@ export default function SeriesLibraryView({
         </h1>
 
         {/* Título + 2 Botões: Adicionar App na Tela Inicial (Android & iOS) */}
+        {!hideInstallBanner && (
         <div
           style={{
+            position: 'relative',
             width: '100%',
             maxWidth: '460px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             gap: '10px',
-            marginTop: '16px',
-            marginBottom: '14px',
+            marginTop: '14px',
+            marginBottom: '6px',
+            padding: '12px',
+            borderRadius: '14px',
+            border: '1.5px solid rgba(148, 163, 184, 0.38)',
+            background: 'rgba(255, 255, 255, 0.75)',
+            boxShadow: '0 2px 10px rgba(15, 23, 42, 0.06)',
+            boxSizing: 'border-box',
             fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
           }}
         >
+          <button
+            type="button"
+            onClick={handleDismissInstallBanner}
+            aria-label="Fechar aviso de instalar app na tela inicial"
+            title="Fechar"
+            style={{
+              position: 'absolute',
+              top: '8px',
+              right: '8px',
+              width: '26px',
+              height: '26px',
+              borderRadius: '50%',
+              border: '1px solid rgba(148, 163, 184, 0.45)',
+              background: '#ffffff',
+              color: '#475569',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              padding: 0,
+              boxShadow: '0 1px 4px rgba(15, 23, 42, 0.08)'
+            }}
+          >
+            <X size={14} />
+          </button>
+
           <span
             style={{
               fontSize: '0.82rem',
               fontWeight: 700,
               color: '#1e293b',
               letterSpacing: '0.02em',
+              padding: '0 30px',
               fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
             }}
           >
@@ -184,7 +235,20 @@ export default function SeriesLibraryView({
           </button>
           </div>
         </div>
+        )}
 
+        {/* Banners Promocionais (agrupados com mais respiro acima/abaixo e mais próximos entre si) */}
+        <div
+          style={{
+            width: '100%',
+            maxWidth: '460px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            marginTop: '14px',
+            marginBottom: '18px'
+          }}
+        >
         {/* Banner Promocional: Conheça também Pozzoli Rítmico */}
         <a
           href="https://www.pozzolinobolso.com.br/"
@@ -192,7 +256,6 @@ export default function SeriesLibraryView({
           rel="noopener noreferrer"
           style={{
             width: '100%',
-            maxWidth: '460px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -204,8 +267,6 @@ export default function SeriesLibraryView({
             boxShadow: '0 4px 16px rgba(49, 46, 129, 0.25)',
             textDecoration: 'none',
             color: '#ffffff',
-            marginTop: '2px',
-            marginBottom: '8px',
             transition: 'transform 0.15s ease, box-shadow 0.15s ease',
             fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
             boxSizing: 'border-box'
@@ -274,7 +335,6 @@ export default function SeriesLibraryView({
           rel="noopener noreferrer"
           style={{
             width: '100%',
-            maxWidth: '460px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -286,8 +346,6 @@ export default function SeriesLibraryView({
             boxShadow: '0 4px 16px rgba(6, 95, 70, 0.25)',
             textDecoration: 'none',
             color: '#ffffff',
-            marginTop: '2px',
-            marginBottom: '8px',
             transition: 'transform 0.15s ease, box-shadow 0.15s ease',
             fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
             boxSizing: 'border-box'
@@ -326,6 +384,16 @@ export default function SeriesLibraryView({
               >
                 Sonare
               </strong>
+              <span
+                style={{
+                  fontSize: '0.74rem',
+                  fontWeight: 500,
+                  color: '#d1fae5',
+                  lineHeight: 1.25
+                }}
+              >
+                Para instrumentos de sopro
+              </span>
             </div>
           </div>
 
@@ -348,6 +416,7 @@ export default function SeriesLibraryView({
             <ExternalLink size={12} />
           </div>
         </a>
+        </div>
       </div>
 
       <div style={{ padding: '0 12px', marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
