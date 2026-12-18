@@ -27,6 +27,7 @@ import {
   getDeviceId
 } from './utils/storage';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import AppUpdateBanner from './components/AppUpdateBanner';
 
 export default function App() {
   const [authUser, setAuthUser] = useState(() => getAuthUser());
@@ -374,22 +375,26 @@ export default function App() {
 
   if (!authUser || isCreatePasswordUrl) {
     return (
-      <LoginPage
-        onLoginSuccess={(user) => {
-          setIsCreatePasswordUrl(false);
-          setAuthUser(user);
-          setProfile(getProfile());
-          setFavorites(getFavorites());
-          setStudied(getStudied());
-          setStats(getStats());
-          setAllSeries([...INITIAL_SERIES, ...getCustomSeries()]);
-        }}
-      />
+      <>
+        <AppUpdateBanner />
+        <LoginPage
+          onLoginSuccess={(user) => {
+            setIsCreatePasswordUrl(false);
+            setAuthUser(user);
+            setProfile(getProfile());
+            setFavorites(getFavorites());
+            setStudied(getStudied());
+            setStats(getStats());
+            setAllSeries([...INITIAL_SERIES, ...getCustomSeries()]);
+          }}
+        />
+      </>
     );
   }
 
   return (
     <div className={`app-container ${activeTab === 'reader' ? 'reader-active' : ''}`}>
+      <AppUpdateBanner />
       {/* Tab View: Partitura / Leitura / Player em Formato Vertical */}
       {activeTab === 'reader' && (
         <div

@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Não intercepta chamadas de API do Supabase Auth / REST
-  if (url.hostname.includes('supabase.co')) {
+  // Não intercepta chamadas de API do Supabase Auth / REST nem o version.json
+  if (url.hostname.includes('supabase.co') || url.pathname === '/version.json') {
     return;
   }
 
