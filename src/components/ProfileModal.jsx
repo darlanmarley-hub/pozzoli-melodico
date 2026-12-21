@@ -6,6 +6,27 @@ export default function ProfileModal({ profile = {}, onClose, onSave, onLogout }
   const [name, setName] = useState(profile.name || 'Estudante Pozzoli');
   const [email, setEmail] = useState(profile.email || 'aluno@pozzolimelodico.com');
   const [photoUrl, setPhotoUrl] = useState(profile.photoUrl || null);
+  const [isReloading, setIsReloading] = useState(false);
+
+  const handleReloadApp = async () => {
+    if (isReloading) return;
+    setIsReloading(true);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update().catch(() => {});
+        }
+      }
+    } catch {
+      // prossegue com o reload mesmo se algum cache falhar
+    }
+    window.location.reload();
+  };
 
   const handlePhotoUpload = (e) => {
     const file = e.target.files[0];
@@ -212,7 +233,8 @@ export default function ProfileModal({ profile = {}, onClose, onSave, onLogout }
         {/* Botão Recarregar App */}
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={handleReloadApp}
+          disabled={isReloading}
           style={{
             width: '100%',
             padding: '15px 22px',
@@ -226,14 +248,15 @@ export default function ProfileModal({ profile = {}, onClose, onSave, onLogout }
             alignItems: 'center',
             justifyContent: 'center',
             gap: '10px',
-            cursor: 'pointer',
+            cursor: isReloading ? 'wait' : 'pointer',
+            opacity: isReloading ? 0.85 : 1,
             boxShadow: '0 6px 18px var(--accent-orange-glow)',
             transition: 'all 0.2s ease',
             fontFamily: 'inherit'
           }}
         >
-          <RotateCw size={20} color="#ffffff" />
-          Recarregar App
+          <RotateCw size={20} color="#ffffff" className={isReloading ? 'animate-spin' : ''} />
+          {isReloading ? 'Recarregando...' : 'Recarregar App'}
         </button>
 
         {/* Botão Sair da Conta */}
